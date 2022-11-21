@@ -27,6 +27,4 @@ export const setStartAndEndTimeUnixSeconds = async (
   console.log(`Submitted tx ${tx.hash}`);
 
   await tx.wait();
-
-  console.log('Set baseURI:', tx.hash);
 };
