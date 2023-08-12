@@ -77,7 +77,6 @@ contract ERC721M is IERC721M, ERC721AQueryable, Ownable, ReentrancyGuard {
     ) ERC721A(collectionName, collectionSymbol) {
         if (globalWalletLimit > maxMintableSupply)
             revert GlobalWalletLimitOverflow();
-
         _mintable = false;
         _maxMintableSupply = maxMintableSupply;
         _globalWalletLimit = globalWalletLimit;
