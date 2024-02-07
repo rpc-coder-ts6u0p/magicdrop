@@ -854,7 +854,11 @@ describe('ERC721M', function () {
 
     it('mint with cosign - happy path', async () => {
       const [_owner, minter, cosigner] = await ethers.getSigners();
-      const stageStart = Math.floor(new Date().getTime() / 1000);
+      const block = await ethers.provider.getBlock(
+        await ethers.provider.getBlockNumber(),
+      );
+      const stageStart = block.timestamp;
+
       await contract.setStages([
         {
           price: ethers.utils.parseEther('0'),
@@ -868,7 +872,7 @@ describe('ERC721M', function () {
       await contract.setMintable(true);
       await contract.setCosigner(cosigner.address);
 
-      const timestamp = stageStart + 500;
+      const timestamp = stageStart + 200;
       const sig = getCosignSignature(
         contract,
         cosigner,
