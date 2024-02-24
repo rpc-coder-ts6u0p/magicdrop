@@ -19,7 +19,8 @@ contract ERC721CMBasicRoyalties is ERC721CM, BasicRoyalties {
         uint64 timestampExpirySeconds,
         address mintCurrency,
         address royaltyReceiver,
-        uint96 royaltyFeeNumerator)
+        uint96 royaltyFeeNumerator
+    )
         ERC721CM(
             collectionName,
             collectionSymbol,
@@ -28,10 +29,18 @@ contract ERC721CMBasicRoyalties is ERC721CM, BasicRoyalties {
             globalWalletLimit,
             cosigner,
             timestampExpirySeconds,
-            mintCurrency)
-        BasicRoyalties(royaltyReceiver, royaltyFeeNumerator) {}
+            mintCurrency
+        )
+        BasicRoyalties(royaltyReceiver, royaltyFeeNumerator)
+    {}
 
-    function supportsInterface(bytes4 interfaceId) public view virtual override(ERC2981, ERC721ACQueryable, IERC721A) returns (bool) {
+    function supportsInterface(bytes4 interfaceId)
+        public
+        view
+        virtual
+        override(ERC2981, ERC721ACQueryable, IERC721A)
+        returns (bool)
+    {
         return super.supportsInterface(interfaceId);
     }
 }
