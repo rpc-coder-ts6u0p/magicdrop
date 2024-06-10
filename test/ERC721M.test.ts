@@ -501,7 +501,7 @@ describe('ERC721M', function () {
         reentrancyExploiter.exploit(1, [], stageStart, '0x', {
           value: ethers.utils.parseEther('0.2'),
         }),
-      ).to.be.revertedWith('ReentrancyGuard: reentrant call');
+      ).to.be.revertedWith('ReentrancyGuardReentrantCall');
     });
 
     it('can set max mintable supply', async () => {
@@ -615,7 +615,7 @@ describe('ERC721M', function () {
       // Set stages
       await contract.setStages([
         {
-          price: ethers.utils.parseEther('0.5'),
+          price: ethers.utils.parseEther('0.05'),
           mintFee: ethers.utils.parseEther('0'),
           walletLimit: 0,
           merkleRoot: ethers.utils.hexZeroPad('0x0', 32),
@@ -631,7 +631,7 @@ describe('ERC721M', function () {
       await ethers.provider.send('evm_mine', [stageStart - 1]);
       // Mint 100 tokens - stage limit
       await contract.mint(100, [ethers.utils.hexZeroPad('0x', 32)], 0, '0x00', {
-        value: ethers.utils.parseEther('50'),
+        value: ethers.utils.parseEther('5'),
       });
 
       // Mint one more should fail
