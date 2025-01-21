@@ -4,19 +4,34 @@ pragma solidity ^0.8.22;
 import {LibClone} from "solady/src/utils/LibClone.sol";
 import {IERC721A} from "erc721a/contracts/IERC721A.sol";
 import {Test} from "forge-std/Test.sol";
-import {ERC721CMInitializableV1_0_0 as ERC721CMInitializable} from
-    "../../contracts/nft/erc721m/ERC721CMInitializableV1_0_0.sol";
-import {MintStageInfo} from "../../contracts/common/Structs.sol";
+import {ERC721CMInitializableV1_0_1 as ERC721CMInitializable} from
+    "../../contracts/nft/erc721m/ERC721CMInitializableV1_0_1.sol";
+import {IERC721MInitializable} from "../../contracts/nft/erc721m/interfaces/IERC721MInitializable.sol";
+import {MintStageInfo, SetupConfig} from "../../contracts/common/Structs.sol";
 import {ErrorsAndEvents} from "../../contracts/common/ErrorsAndEvents.sol";
 
+contract MockERC721CMInitializable is ERC721CMInitializable {
+    function baseURI() public view returns (string memory) {
+        return _currentBaseURI;
+    }
+
+    function tokenURISuffix() public view returns (string memory) {
+        return _tokenURISuffix;
+    }
+}
+
 contract ERC721CMInitializableTest is Test {
-    ERC721CMInitializable public nft;
+    MockERC721CMInitializable public nft;
     address public owner;
     address public minter;
     address public fundReceiver;
     address public readonly;
     uint256 public constant INITIAL_SUPPLY = 1000;
     uint256 public constant GLOBAL_WALLET_LIMIT = 0;
+    address public clone;
+    uint256 public startTime;
+
+    error Unauthorized();
 
     function setUp() public {
         owner = address(this);
@@ -27,11 +42,31 @@ contract ERC721CMInitializableTest is Test {
         vm.deal(owner, 10 ether);
         vm.deal(minter, 2 ether);
 
-        address clone = LibClone.deployERC1967(address(new ERC721CMInitializable()));
-        nft = ERC721CMInitializable(clone);
+        startTime = block.timestamp;
+        MintStageInfo[] memory stages = new MintStageInfo[](1);
+        stages[0] = MintStageInfo({
+            price: 0.1 ether,
+            mintFee: 0,
+            walletLimit: 2,
+            merkleRoot: bytes32(0),
+            maxStageSupply: 100,
+            startTimeUnixSeconds: startTime,
+            endTimeUnixSeconds: startTime + 1 days
+        });
+
+        clone = LibClone.deployERC1967(address(new MockERC721CMInitializable()));
+        nft = MockERC721CMInitializable(clone);
         nft.initialize("Test", "TEST", owner);
         nft.setup(
-            INITIAL_SUPPLY, GLOBAL_WALLET_LIMIT, address(0), fundReceiver, new MintStageInfo[](0), address(this), 0
+            "base_uri_",
+            ".json",
+            INITIAL_SUPPLY,
+            GLOBAL_WALLET_LIMIT,
+            address(0),
+            fundReceiver,
+            stages,
+            address(this),
+            0
         );
     }
 
@@ -168,5 +203,199 @@ contract ERC721CMInitializableTest is Test {
         string memory uri = "ipfs://bafybeidntqfipbuvdhdjosntmpxvxyse2dkyfpa635u4g6txruvt5qf7y4";
         nft.setContractURI(uri);
         assertEq(nft.contractURI(), uri);
+    }
+
+    function testSetBaseURI() public {
+        vm.startPrank(owner);
+        nft.setBaseURI("new_base_uri_");
+        assertEq(nft.baseURI(), "new_base_uri_");
+    }
+
+    function testSetTokenURISuffix() public {
+        vm.startPrank(owner);
+        nft.setTokenURISuffix(".txt");
+        assertEq(nft.tokenURISuffix(), ".txt");
+    }
+
+    function testSetupLockedRevert() public {
+        vm.startPrank(owner);
+        vm.expectRevert(ErrorsAndEvents.ContractAlreadySetup.selector);
+        nft.setup(
+            "base_uri_",
+            ".json",
+            INITIAL_SUPPLY,
+            GLOBAL_WALLET_LIMIT,
+            address(0),
+            fundReceiver,
+            new MintStageInfo[](0),
+            address(this),
+            0
+        );
+
+        assertEq(nft.isSetupLocked(), true);
+    }
+
+    function testSetTransferable() public {
+        vm.startPrank(owner);
+        nft.setTransferable(false);
+        assertEq(nft.isTransferable(), false);
+
+        nft.setTransferable(true);
+        assertEq(nft.isTransferable(), true);
+    }
+
+    function testSetTransferableRevertAlreadySet() public {
+        vm.startPrank(owner);
+        vm.expectRevert(ErrorsAndEvents.TransferableAlreadySet.selector);
+        nft.setTransferable(true);
+    }
+
+    function testTransferWhenNotTransferable() public {
+        vm.startPrank(owner);
+        nft.setTransferable(false);
+        nft.ownerMint(1, minter);
+        vm.stopPrank();
+
+        vm.expectRevert(ErrorsAndEvents.NotTransferable.selector);
+        vm.prank(minter);
+        nft.safeTransferFrom(minter, readonly, 0);
+    }
+
+    function testInitializeRevertCalledTwice() public {
+        vm.expectRevert(0xf92ee8a9); // InvalidInitialization()
+        nft.initialize("Test", "TEST", owner);
+    }
+
+    function testCallSetupBeforeInitializeRevert() public {
+        clone = LibClone.deployERC1967(address(new MockERC721CMInitializable()));
+        MockERC721CMInitializable nft2 = MockERC721CMInitializable(clone);
+        vm.expectRevert(Unauthorized.selector);
+        nft2.setup(
+            "base_uri_",
+            ".json",
+            INITIAL_SUPPLY,
+            GLOBAL_WALLET_LIMIT,
+            address(0),
+            fundReceiver,
+            new MintStageInfo[](0),
+            address(this),
+            0
+        );
+    }
+
+    function testSetupNonOwnerRevert() public {
+        vm.startPrank(address(0x3));
+        vm.expectRevert(Unauthorized.selector);
+        nft.setup(
+            "base_uri_",
+            ".json",
+            INITIAL_SUPPLY,
+            GLOBAL_WALLET_LIMIT,
+            address(0),
+            fundReceiver,
+            new MintStageInfo[](0),
+            address(this),
+            0
+        );
+        vm.stopPrank();
+    }
+
+    function testGetConfig() public {
+        // Setup test data
+        string memory baseURI = "base_uri_";
+        string memory contractURI = "contract_uri";
+        address royaltyReceiver = address(0x123);
+        uint96 royaltyBps = 500; // 5%
+
+        // Set contract URI and royalty info
+        vm.startPrank(owner);
+        nft.setContractURI(contractURI);
+        nft.setDefaultRoyalty(royaltyReceiver, royaltyBps);
+        vm.stopPrank();
+
+        // Get config
+        SetupConfig memory config = nft.getConfig();
+
+        // Verify all fields match expected values
+        assertEq(config.maxSupply, INITIAL_SUPPLY);
+        assertEq(config.walletLimit, GLOBAL_WALLET_LIMIT);
+        assertEq(config.baseURI, baseURI);
+        assertEq(config.contractURI, contractURI);
+        assertEq(config.payoutRecipient, fundReceiver);
+        assertEq(config.royaltyRecipient, royaltyReceiver);
+        assertEq(config.royaltyBps, royaltyBps);
+        assertEq(config.stages.length, 1);
+        assertEq(config.stages[0].price, 0.1 ether);
+        assertEq(config.stages[0].mintFee, 0);
+        assertEq(config.stages[0].walletLimit, 2);
+        assertEq(config.stages[0].merkleRoot, bytes32(0));
+        assertEq(config.stages[0].maxStageSupply, 100);
+        assertEq(config.stages[0].startTimeUnixSeconds, startTime);
+        assertEq(config.stages[0].endTimeUnixSeconds, startTime + 1 days);
+    }
+
+    function testGetConfigWithStages() public {
+        // Create test stage
+        MintStageInfo[] memory stages = new MintStageInfo[](1);
+        stages[0] = MintStageInfo({
+            price: 0.1 ether,
+            mintFee: 0.01 ether,
+            walletLimit: 2,
+            merkleRoot: bytes32(0),
+            maxStageSupply: 100,
+            startTimeUnixSeconds: block.timestamp,
+            endTimeUnixSeconds: block.timestamp + 1 days
+        });
+
+        // Setup contract with stages
+        vm.startPrank(owner);
+        nft.setStages(stages);
+        vm.stopPrank();
+
+        // Get config
+        SetupConfig memory config = nft.getConfig();
+
+        // Verify stages were set correctly
+        assertEq(config.stages.length, 1);
+        assertEq(config.stages[0].price, stages[0].price);
+        assertEq(config.stages[0].mintFee, stages[0].mintFee);
+        assertEq(config.stages[0].walletLimit, stages[0].walletLimit);
+        assertEq(config.stages[0].merkleRoot, stages[0].merkleRoot);
+        assertEq(config.stages[0].maxStageSupply, stages[0].maxStageSupply);
+        assertEq(config.stages[0].startTimeUnixSeconds, stages[0].startTimeUnixSeconds);
+        assertEq(config.stages[0].endTimeUnixSeconds, stages[0].endTimeUnixSeconds);
+    }
+
+    function testBurnHappyPath() public {
+        vm.deal(minter, 1 ether);
+        vm.startPrank(minter);
+        nft.mint{value: 0.1 ether}(1, 1, new bytes32[](0), block.timestamp, new bytes(0));
+
+        uint256 tokenId = 0;
+        assertEq(nft.ownerOf(tokenId), minter);
+
+        nft.burn(tokenId);
+
+        vm.expectRevert();
+        nft.ownerOf(tokenId);
+        vm.stopPrank();
+    }
+
+    function testBurnInvalidTokenReverts() public {
+        vm.prank(minter);
+        vm.expectRevert();
+        nft.burn(9999); // non-existent token
+    }
+
+    function testBurnNotOwnerReverts() public {
+        // mint to user
+        vm.startPrank(minter);
+        nft.mint{value: 0.1 ether}(1, 1, new bytes32[](0), block.timestamp, new bytes(0));
+        vm.stopPrank();
+        assertEq(nft.ownerOf(0), minter);
+
+        vm.prank(readonly);
+        vm.expectRevert();
+        nft.burn(0);
     }
 }
